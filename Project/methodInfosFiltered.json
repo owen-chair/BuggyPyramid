@@ -1,0 +1,10 @@
+{
+	"Factory_Button.On_AnnounceButtonTriggered": {
+		"methodName": "On_AnnounceButtonTriggered",
+		"parameters": null
+	},
+	"platform_trigger.On_AnnounceTriggered": {
+		"methodName": "On_AnnounceTriggered",
+		"parameters": null
+	}
+}
