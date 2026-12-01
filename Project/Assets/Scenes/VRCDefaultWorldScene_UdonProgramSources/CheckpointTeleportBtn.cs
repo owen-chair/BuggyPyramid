@@ -13,6 +13,7 @@ public class CheckpointTeleportBtn : UdonSharpBehaviour
     public Transform m_VRCWorld;
 
     public OcclusionManager m_OcclusionManager;
+    public FINISHED runProgress;
     private VRCPlayerApi _localPlayer;
 
     private void Start()
@@ -22,7 +23,7 @@ public class CheckpointTeleportBtn : UdonSharpBehaviour
 
     public override void Interact()
     {
-        if (m_Target == null) { return; }
+        if (!gameObject.activeInHierarchy || m_Target == null) { return; }
 
         Vector3 targetPos = m_Target.position;
         Quaternion targetRot = m_Target.rotation;
@@ -39,6 +40,7 @@ public class CheckpointTeleportBtn : UdonSharpBehaviour
 
         if (_localPlayer == null) { return; }
 
+        if (runProgress) runProgress.RestartRoomApproach();
         if (m_VRCWorld != null)
         {
             m_VRCWorld.position = targetPos;

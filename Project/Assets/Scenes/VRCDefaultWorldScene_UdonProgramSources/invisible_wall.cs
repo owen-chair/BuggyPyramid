@@ -1,7 +1,6 @@
-﻿
+
 using UdonSharp;
 using UnityEngine;
-using SaccFlightAndVehicles;
 using VRC.SDKBase;
 using VRC.Udon;
 
@@ -9,27 +8,33 @@ public class invisible_wall : UdonSharpBehaviour
 {
     [Header("Refs")]
     public GameObject m_ToggleObject;
+    [Tooltip("Arriving on the Afterimage float also allows this finish trigger to be used on foot.")]
+    public AfterimageCrossing crossing;
 
     [Tooltip("Only toggles the object if ALL of these checkpoints are unlocked.")]
     public CheckpointUnlockTrigger[] m_Checkpoints;
 
     [Tooltip("Only these vehicles will trigger the toggle.")]
-    public SaccEntity[] m_SaccEntities;
+    public PyramidBuggy[] m_SaccEntities;
 
     private VRCPlayerApi _localPlayer;
 
-    private void OnCollisionEnter(Collision collision)
+    public override void OnPlayerTriggerEnter(VRCPlayerApi player)
+    {
+        if (!Utilities.IsValid(player) || !player.isLocal || crossing == null || !crossing.arrivedLocally) return;
+        if (m_ToggleObject != null && !m_ToggleObject.activeSelf && _AreAllCheckpointsUnlocked())
+            m_ToggleObject.SetActive(true);
+    }
+
+    private void OnTriggerEnter(Collider other)
     {
         if (m_ToggleObject == null) return;
-        if (collision == null) return;
+        if (other == null) return;
 
         if (_localPlayer == null) _localPlayer = Networking.LocalPlayer;
         if (_localPlayer == null) return;
 
-        Collider other = collision.collider;
-        if (other == null) return;
-
-        SaccEntity entity = other.GetComponentInParent<SaccEntity>();
+        PyramidBuggy entity = other.GetComponentInParent<PyramidBuggy>();
         if (entity == null) return;
 
         if (!_IsAllowedEntity(entity)) return;
@@ -38,7 +43,10 @@ public class invisible_wall : UdonSharpBehaviour
 
         // Only toggle if the local player is the driver or passenger of THIS vehicle.
         // These SAV flags are local-only.
-        if (!(entity.Piloting || entity.Passenger)) return;
+        if (!entity.InVehicle)
+        {
+            return;
+        }
 
         if (!m_ToggleObject.activeSelf)
         {
@@ -60,7 +68,7 @@ public class invisible_wall : UdonSharpBehaviour
         return true;
     }
 
-    private bool _IsAllowedEntity(SaccEntity entity)
+    private bool _IsAllowedEntity(PyramidBuggy entity)
     {
         if (entity == null) return false;
         if (m_SaccEntities == null || m_SaccEntities.Length == 0) return false;
@@ -68,7 +76,7 @@ public class invisible_wall : UdonSharpBehaviour
         int len = m_SaccEntities.Length;
         for (int i = 0; i < len; i++)
         {
-            SaccEntity e = m_SaccEntities[i];
+            PyramidBuggy e = m_SaccEntities[i];
             if (e == null) continue;
             if (e == entity) return true;
         }

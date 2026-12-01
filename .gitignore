@@ -1,6 +1,6 @@
 # Unity / VS / Rider / OS generated
 
-#+#+#+#+# Unity folders (scoped to the Unity project root)
+# Unity folders (scoped to the Unity project root)
 Project/[Ll]ibrary/
 Project/[Tt]emp/
 Project/[Oo]bj/
@@ -9,9 +9,15 @@ Project/[Bb]uilds/
 Project/[Ll]ogs/
 Project/[Uu]ser[Ss]ettings/
 Project/[Mm]emoryCaptures/
+Project/[Rr]ecordings/
+Project/[Aa]ssets/[Ss]treamingAssets/aa/
+Project/[Aa]ssets/*_BurstDebugInformation_DoNotShip*/
+Project/*_BurstDebugInformation_DoNotShip*/
 
 # Asset meta data should only be ignored when the corresponding asset is also ignored
 !Project/[Aa]ssets/**/*.meta
+Project/[Aa]ssets/[Ss]treamingAssets/aa.meta
+Project/[Aa]ssets/*_BurstDebugInformation_DoNotShip*.meta
 
 # Gradle (Android)
 .gradle/
@@ -112,19 +118,6 @@ id_ed25519.pub
 privkey.pem
 fullchain.pem
 
-# Deploy artifacts that may contain credentials or machine-specific paths
-deploy/*.tgz
-deploy/*.tar
-deploy/*.tar.gz
-deploy/*.zip
-
-# Local-only deploy overrides (keep real scripts tracked)
-deploy/*.local.ps1
-deploy/*.local.sh
-deploy/*.local.env
-deploy/*.override.ps1
-deploy/*.override.sh
-
 # --- Local runtime data (do not commit) ---
 # SQLite DBs / WAL files (may contain logs/PII)
 *.sqlite
@@ -134,5 +127,10 @@ deploy/*.override.sh
 # VRChat ClientSim local storage
 Project/ClientSimStorage/
 
-# MaxMind GeoLite2 database files (downloaded binary blobs)
-Server/Maxmind/*.mmdb
+# Local development sources and reference material
+/Tools/
+/docs/
+.ruff_cache/
+
+# Legacy service used by the sibling deployment repository's local checks
+/Server/

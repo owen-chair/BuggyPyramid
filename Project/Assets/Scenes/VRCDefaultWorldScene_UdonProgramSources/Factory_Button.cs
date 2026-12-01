@@ -1,12 +1,11 @@
-﻿
+
 using UdonSharp;
 using UnityEngine;
-using VRC.SDKBase;
-using VRC.Udon;
-using Miner28.UdonUtils.Network;
-using SaccFlightAndVehicles;
+using VRC.SDK3.UdonNetworkCalling;
+using VRC.Udon.Common.Interfaces;
 
-public class Factory_Button : NetworkInterface
+[UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+public class Factory_Button : UdonSharpBehaviour
 {
     // For local collision press state
     public bool m_ButtonPressed = false;
@@ -51,7 +50,7 @@ public class Factory_Button : NetworkInterface
         this.transform.localPosition = this.m_ButtonStartPosition + this.m_ButtonPressedPositionOffset;
     }
 
-    [NetworkedMethod]
+    [NetworkCallable]
     public void On_AnnounceButtonTriggered()
     {
         if (!this.gameObject.activeInHierarchy) return;
@@ -66,10 +65,7 @@ public class Factory_Button : NetworkInterface
     {
         if (this.m_ButtonTriggered) { return; }
 
-        SendMethodNetworked(
-            nameof(this.On_AnnounceButtonTriggered),
-            SyncTarget.All
-        );
+        SendCustomNetworkEvent(NetworkEventTarget.All, nameof(On_AnnounceButtonTriggered));
     }
 
     private void OnCollisionEnter(Collision collision)
@@ -79,23 +75,21 @@ public class Factory_Button : NetworkInterface
         if (this.m_ButtonTriggered) { return; }
         if (collision == null || collision.collider == null) { return; }
 
-        SaccEntity entity = GetSaccEntity(collision.collider.transform);
+        PyramidBuggy entity = FindBuggy(collision.collider.transform);
         if (entity == null) { return; }
 
         // Only the player driving the vehicle should trigger the button behaviour
         if(!entity.Occupied) { return; }
-        if(!entity.Using) { return; }
+        if(!entity.Piloting) { return; }
 
         this.m_ButtonPressed = true;
-        entity.EntityRespawn();
+        entity.RespawnAt(entity.RespawnPoint);
         this._OnLocalPlayerTriggeredButton();
     }
 
-    private SaccEntity GetSaccEntity(Transform collisionTransform)
+    private PyramidBuggy FindBuggy(Transform collisionTransform)
     {
         if (collisionTransform == null) { return null; }
-        Transform directParent = collisionTransform.parent;
-        if (directParent == null) { return null; }
-        return directParent.GetComponent<SaccEntity>();
+        return collisionTransform.GetComponentInParent<PyramidBuggy>();
     }
 }

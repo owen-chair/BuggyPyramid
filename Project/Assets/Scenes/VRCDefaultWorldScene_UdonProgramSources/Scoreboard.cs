@@ -1,10 +1,9 @@
 ﻿using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
-using VRC.Udon;
-using Miner28.UdonUtils.Network;
 
-public class Scoreboard : NetworkInterface
+[UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+public class Scoreboard : UdonSharpBehaviour
 {
     [Header("Refs")]
     [Tooltip("Maximum players to scan when building the list.")]

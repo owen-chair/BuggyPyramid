@@ -404,8 +404,6 @@ MonoBehaviour:
       Entry: 6
       Data: 
   _udonSharpBackingUdonBehaviour: {fileID: 1134665811289622853}
-  networkID: 38
-  networkManagerInternal: {fileID: 0}
   m_TriggeredLocally: 0
   m_TriggeredGlobally: 0
   m_AttackerHUDElement: {fileID: 1078249084057984542}
@@ -433,7 +431,7 @@ MonoBehaviour:
   SynchronizePosition: 0
   AllowCollisionOwnershipTransfer: 0
   Reliable: 0
-  _syncMethod: 1
+  _syncMethod: 3
   serializedProgramAsset: {fileID: 11400000, guid: 37de73f4cd438424698c81dc72f7b07f,
     type: 2}
   programSource: {fileID: 11400000, guid: 8d24c5d5d7a161a40af4638b042263b7, type: 2}

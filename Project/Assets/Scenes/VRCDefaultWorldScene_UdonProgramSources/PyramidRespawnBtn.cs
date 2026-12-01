@@ -11,6 +11,7 @@ public class PyramidRespawnBtn : UdonSharpBehaviour
 
     [Tooltip("Optional: occlusion manager tick before teleport.")]
     public OcclusionManager m_OcclusionManager;
+    public FINISHED runProgress;
 
     private VRCPlayerApi _localPlayer;
 
@@ -39,6 +40,7 @@ public class PyramidRespawnBtn : UdonSharpBehaviour
         if (_localPlayer == null) return;
 
         // Unlike CheckpointTeleportBtn, do NOT move/reposition the world/root.
+        if (runProgress) runProgress.RestartRoomApproach();
         _localPlayer.TeleportTo(targetPos, targetRot);
     }
 }

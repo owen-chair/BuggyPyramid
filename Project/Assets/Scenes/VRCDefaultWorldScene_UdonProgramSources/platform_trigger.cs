@@ -1,12 +1,11 @@
-﻿
+
 using UdonSharp;
 using UnityEngine;
-using VRC.SDKBase;
-using VRC.Udon;
-using Miner28.UdonUtils.Network;
-using SaccFlightAndVehicles;
+using VRC.SDK3.UdonNetworkCalling;
+using VRC.Udon.Common.Interfaces;
 
-public class platform_trigger : NetworkInterface
+[UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+public class platform_trigger : UdonSharpBehaviour
 {
     // For local trigger press state
     public bool m_TriggeredLocally = false;
@@ -77,7 +76,7 @@ public class platform_trigger : NetworkInterface
         }
     }
 
-    [NetworkedMethod]
+    [NetworkCallable]
     public void On_AnnounceTriggered()
     {
         if (this.m_TriggeredGlobally) { return; }
@@ -90,10 +89,7 @@ public class platform_trigger : NetworkInterface
     {
         if (this.m_TriggeredGlobally) { return; }
 
-        SendMethodNetworked(
-            nameof(this.On_AnnounceTriggered),
-            SyncTarget.All
-        );
+        SendCustomNetworkEvent(NetworkEventTarget.All, nameof(On_AnnounceTriggered));
     }
 
     private void OnTriggerEnter(Collider other)
@@ -102,23 +98,21 @@ public class platform_trigger : NetworkInterface
         if (this.m_TriggeredGlobally) { return; }
         if (other == null) { return; }
 
-        SaccEntity entity = GetSaccEntity(other.transform);
+        PyramidBuggy entity = FindBuggy(other.transform);
         if (entity == null) { return; }
 
         // Only the player driving the vehicle should trigger the behaviour.
         if (!entity.Occupied) { return; }
-        if (!entity.Using) { return; }
+        if (!entity.Piloting) { return; }
 
         this.m_TriggeredLocally = true;
-        entity.EntityRespawn();
+        entity.RespawnAt(entity.RespawnPoint);
         this._OnLocalPlayerTriggered();
     }
 
-    private SaccEntity GetSaccEntity(Transform collisionTransform)
+    private PyramidBuggy FindBuggy(Transform collisionTransform)
     {
         if (collisionTransform == null) { return null; }
-        Transform directParent = collisionTransform.parent;
-        if (directParent == null) { return null; }
-        return directParent.GetComponent<SaccEntity>();
+        return collisionTransform.GetComponentInParent<PyramidBuggy>();
     }
 }

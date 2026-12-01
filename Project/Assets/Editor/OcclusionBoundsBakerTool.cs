@@ -2,13 +2,28 @@
 using System;
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 public class OcclusionBoundsBakerTool : EditorWindow
 {
+    private const float DEFAULT_AREA_DISABLE_DISTANCE = 500f;
+
     private OcclusionManager _target;
 
     private Vector2 _scrollPos;
+
+    [SerializeField]
+    private bool _areaLinksFoldout = true;
+
+    [SerializeField]
+    private int _linkAreaIndex = 0;
+
+    [SerializeField]
+    private int _linkAddDisplayTargetIndex = 0;
+
+    [SerializeField]
+    private int _linkAddDisableTargetIndex = 0;
 
     [SerializeField]
     private bool _manualExclusionsFoldout = true;
@@ -21,6 +36,9 @@ public class OcclusionBoundsBakerTool : EditorWindow
     private bool _previewInScene = true;
     private bool _previewUseLiveComputed = false;
     private bool _previewShowLabels = true;
+
+    [SerializeField]
+    private int _previewHighlightAreaIndex = -1;
 
     private bool _diagnosticsFoldout = true;
     private int _diagnosticsAreaIndex = 0;
@@ -180,6 +198,11 @@ public class OcclusionBoundsBakerTool : EditorWindow
 
             _target = (OcclusionManager)EditorGUILayout.ObjectField("OcclusionManager", _target, typeof(OcclusionManager), true);
 
+            if (_target != null)
+            {
+                DrawAreaLinksUI();
+            }
+
             DrawManualExclusionsUI();
 
             EditorGUI.BeginChangeCheck();
@@ -188,6 +211,7 @@ public class OcclusionBoundsBakerTool : EditorWindow
             {
                 _previewUseLiveComputed = EditorGUILayout.ToggleLeft("Preview Live (From Renderers)", _previewUseLiveComputed);
                 _previewShowLabels = EditorGUILayout.ToggleLeft("Show Labels", _previewShowLabels);
+                DrawPreviewHighlightUI();
             }
             if (EditorGUI.EndChangeCheck())
             {
@@ -217,6 +241,443 @@ public class OcclusionBoundsBakerTool : EditorWindow
         finally
         {
             EditorGUILayout.EndScrollView();
+        }
+    }
+
+    private void DrawPreviewHighlightUI()
+    {
+        GameObject[] roots = _target != null ? _target.m_AreaRoots : null;
+        int count = roots != null ? roots.Length : 0;
+
+        using (new EditorGUI.DisabledScope(count <= 0))
+        {
+            int suggested = TryGetAreaIndexFromSelection(roots);
+            if (suggested >= 0 && suggested < count)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField("Highlight", GUILayout.Width(60));
+                    if (GUILayout.Button($"Use Selected ({suggested}: {roots[suggested]?.name})", GUILayout.MaxWidth(280)))
+                    {
+                        _previewHighlightAreaIndex = suggested;
+                        SceneView.RepaintAll();
+                    }
+                }
+            }
+
+            _previewHighlightAreaIndex = Mathf.Clamp(_previewHighlightAreaIndex, -1, count - 1);
+            string[] highlightOptions = BuildAreaOptionsWithNone(roots);
+            int popupIndex = _previewHighlightAreaIndex + 1;
+            int newPopupIndex = EditorGUILayout.Popup("Red Highlight Area", popupIndex, highlightOptions);
+            if (newPopupIndex != popupIndex)
+            {
+                _previewHighlightAreaIndex = newPopupIndex - 1;
+                SceneView.RepaintAll();
+            }
+        }
+    }
+
+    private void DrawAreaLinksUI()
+    {
+        _areaLinksFoldout = EditorGUILayout.Foldout(_areaLinksFoldout, "Area Links (No Re-Bake Required)", true);
+        if (!_areaLinksFoldout) return;
+
+        GameObject[] roots = _target != null ? _target.m_AreaRoots : null;
+        int count = roots != null ? roots.Length : 0;
+        if (count <= 0)
+        {
+            EditorGUILayout.HelpBox("Assign Area Roots on the OcclusionManager before creating links.", MessageType.Warning);
+            return;
+        }
+
+        string[] areaOptions = BuildAreaOptions(roots);
+        int suggested = TryGetAreaIndexFromSelection(roots);
+        if (suggested >= 0 && suggested < count)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("Source", GUILayout.Width(50));
+                if (GUILayout.Button($"Use Selected ({suggested}: {roots[suggested]?.name})", GUILayout.MaxWidth(280)))
+                {
+                    _linkAreaIndex = suggested;
+                }
+            }
+        }
+
+        _linkAreaIndex = Mathf.Clamp(_linkAreaIndex, 0, count - 1);
+        _linkAreaIndex = EditorGUILayout.Popup("Source Area", _linkAreaIndex, areaOptions);
+
+        EditorGUILayout.HelpBox(
+            "Only one source area applies links: the smallest area containing the player, or the nearest area if the player is outside all areas. The source must also be active by its baked bounds and disable distance. Display links force targets on; Disable links force targets off and win conflicts. Editing these links only changes the OcclusionManager; it does not re-bake bounds.",
+            MessageType.None);
+
+        _linkAddDisplayTargetIndex = NormalizeAddLinkTarget(_target, true, _linkAreaIndex, _linkAddDisplayTargetIndex, count);
+        _linkAddDisableTargetIndex = NormalizeAddLinkTarget(_target, false, _linkAreaIndex, _linkAddDisableTargetIndex, count);
+
+        DrawAreaLinkList("Always Display Linked Areas", true, roots, areaOptions, _linkAreaIndex, ref _linkAddDisplayTargetIndex);
+        DrawAreaLinkList("Always Disable Linked Areas", false, roots, areaOptions, _linkAreaIndex, ref _linkAddDisableTargetIndex);
+
+        if (HasInvalidAreaLinks(_target, count))
+        {
+            EditorGUILayout.HelpBox("Some saved links point at missing/out-of-range areas or duplicate another link.", MessageType.Warning);
+            if (GUILayout.Button("Clean Invalid / Duplicate Links"))
+            {
+                CleanInvalidAreaLinks(_target, count);
+            }
+        }
+    }
+
+    private void DrawAreaLinkList(string title, bool displayLinks, GameObject[] roots, string[] areaOptions, int sourceIndex, ref int addTargetIndex)
+    {
+        EditorGUILayout.Space(4f);
+        EditorGUILayout.LabelField(title, EditorStyles.miniBoldLabel);
+
+        int[] sources = GetLinkSources(_target, displayLinks);
+        int[] targets = GetLinkTargets(_target, displayLinks);
+        int linkCount = GetSafeLinkCount(sources, targets);
+        int shown = 0;
+
+        for (int linkIndex = 0; linkIndex < linkCount; linkIndex++)
+        {
+            if (sources[linkIndex] != sourceIndex)
+                continue;
+
+            int targetIndex = targets[linkIndex];
+            shown++;
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField($"{shown}.", GUILayout.Width(22));
+
+                int popupIndex = Mathf.Clamp(targetIndex, 0, areaOptions.Length - 1);
+                int newTargetIndex = EditorGUILayout.Popup(popupIndex, areaOptions);
+                if (newTargetIndex != targetIndex)
+                {
+                    if (newTargetIndex == sourceIndex)
+                    {
+                        ShowNotification(new GUIContent("Links must target another area."));
+                    }
+                    else if (HasAreaLink(_target, displayLinks, sourceIndex, newTargetIndex, linkIndex))
+                    {
+                        ShowNotification(new GUIContent("That link already exists."));
+                    }
+                    else
+                    {
+                        SetAreaLinkTarget(_target, displayLinks, linkIndex, newTargetIndex);
+                    }
+                }
+
+                using (new EditorGUI.DisabledScope(targetIndex < 0 || targetIndex >= roots.Length || roots[targetIndex] == null))
+                {
+                    if (GUILayout.Button("Ping", GUILayout.Width(45)))
+                    {
+                        EditorGUIUtility.PingObject(roots[targetIndex]);
+                        Selection.activeObject = roots[targetIndex];
+                    }
+                }
+
+                if (GUILayout.Button("X", GUILayout.Width(24)))
+                {
+                    RemoveAreaLink(_target, displayLinks, linkIndex);
+                    GUIUtility.ExitGUI();
+                }
+            }
+        }
+
+        if (shown == 0)
+        {
+            EditorGUILayout.LabelField("No links from this source area.", EditorStyles.miniLabel);
+        }
+
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            EditorGUILayout.LabelField("Add", GUILayout.Width(32));
+            addTargetIndex = EditorGUILayout.Popup(addTargetIndex, areaOptions);
+
+            bool canAdd = addTargetIndex >= 0 && addTargetIndex < roots.Length &&
+                          addTargetIndex != sourceIndex &&
+                          !HasAreaLink(_target, displayLinks, sourceIndex, addTargetIndex, -1);
+            using (new EditorGUI.DisabledScope(!canAdd))
+            {
+                if (GUILayout.Button("Add", GUILayout.Width(60)))
+                {
+                    AddAreaLink(_target, displayLinks, sourceIndex, addTargetIndex);
+                    addTargetIndex = NormalizeAddLinkTarget(_target, displayLinks, sourceIndex, addTargetIndex, roots.Length);
+                }
+            }
+        }
+    }
+
+    private static string[] BuildAreaOptions(GameObject[] roots)
+    {
+        int count = roots != null ? roots.Length : 0;
+        string[] options = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            string name = roots[i] != null ? roots[i].name : "(null)";
+            options[i] = $"{i}: {name}";
+        }
+
+        return options;
+    }
+
+    private static string[] BuildAreaOptionsWithNone(GameObject[] roots)
+    {
+        string[] areaOptions = BuildAreaOptions(roots);
+        string[] options = new string[areaOptions.Length + 1];
+        options[0] = "None";
+        for (int i = 0; i < areaOptions.Length; i++)
+        {
+            options[i + 1] = areaOptions[i];
+        }
+
+        return options;
+    }
+
+    private static float[] BuildAreaDisableDistancesForBake(GameObject[] roots, float[] currentDistances)
+    {
+        int count = roots != null ? roots.Length : 0;
+        float[] distances = new float[count];
+        for (int i = 0; i < count; i++)
+        {
+            distances[i] = DEFAULT_AREA_DISABLE_DISTANCE;
+        }
+
+        if (currentDistances == null) return distances;
+
+        int copyCount = Mathf.Min(count, currentDistances.Length);
+        for (int i = 0; i < copyCount; i++)
+        {
+            distances[i] = currentDistances[i];
+        }
+
+        return distances;
+    }
+
+    private static int NormalizeAddLinkTarget(OcclusionManager mgr, bool displayLinks, int sourceIndex, int targetIndex, int areaCount)
+    {
+        if (areaCount <= 1) return Mathf.Clamp(targetIndex, 0, Mathf.Max(0, areaCount - 1));
+
+        if (targetIndex >= 0 && targetIndex < areaCount &&
+            targetIndex != sourceIndex &&
+            !HasAreaLink(mgr, displayLinks, sourceIndex, targetIndex, -1))
+        {
+            return targetIndex;
+        }
+
+        for (int i = 0; i < areaCount; i++)
+        {
+            if (i == sourceIndex) continue;
+            if (HasAreaLink(mgr, displayLinks, sourceIndex, i, -1)) continue;
+            return i;
+        }
+
+        return Mathf.Clamp(targetIndex, 0, areaCount - 1);
+    }
+
+    private static int GetSafeLinkCount(int[] sources, int[] targets)
+    {
+        if (sources == null || targets == null) return 0;
+        return Mathf.Min(sources.Length, targets.Length);
+    }
+
+    private static int[] GetLinkSources(OcclusionManager mgr, bool displayLinks)
+    {
+        if (mgr == null) return null;
+        return displayLinks ? mgr.m_AlwaysDisplayLinkSourceAreaIndices : mgr.m_AlwaysDisableLinkSourceAreaIndices;
+    }
+
+    private static int[] GetLinkTargets(OcclusionManager mgr, bool displayLinks)
+    {
+        if (mgr == null) return null;
+        return displayLinks ? mgr.m_AlwaysDisplayLinkTargetAreaIndices : mgr.m_AlwaysDisableLinkTargetAreaIndices;
+    }
+
+    private static void SetLinkArrays(OcclusionManager mgr, bool displayLinks, int[] sources, int[] targets)
+    {
+        if (displayLinks)
+        {
+            mgr.m_AlwaysDisplayLinkSourceAreaIndices = sources;
+            mgr.m_AlwaysDisplayLinkTargetAreaIndices = targets;
+        }
+        else
+        {
+            mgr.m_AlwaysDisableLinkSourceAreaIndices = sources;
+            mgr.m_AlwaysDisableLinkTargetAreaIndices = targets;
+        }
+    }
+
+    private static bool HasAreaLink(OcclusionManager mgr, bool displayLinks, int sourceIndex, int targetIndex, int ignoreLinkIndex)
+    {
+        int[] sources = GetLinkSources(mgr, displayLinks);
+        int[] targets = GetLinkTargets(mgr, displayLinks);
+        int count = GetSafeLinkCount(sources, targets);
+
+        for (int i = 0; i < count; i++)
+        {
+            if (i == ignoreLinkIndex) continue;
+            if (sources[i] == sourceIndex && targets[i] == targetIndex) return true;
+        }
+
+        return false;
+    }
+
+    private static void AddAreaLink(OcclusionManager mgr, bool displayLinks, int sourceIndex, int targetIndex)
+    {
+        if (mgr == null) return;
+        if (sourceIndex == targetIndex) return;
+        if (HasAreaLink(mgr, displayLinks, sourceIndex, targetIndex, -1)) return;
+
+        int[] sources = GetLinkSources(mgr, displayLinks);
+        int[] targets = GetLinkTargets(mgr, displayLinks);
+        int count = GetSafeLinkCount(sources, targets);
+
+        int[] newSources = new int[count + 1];
+        int[] newTargets = new int[count + 1];
+        for (int i = 0; i < count; i++)
+        {
+            newSources[i] = sources[i];
+            newTargets[i] = targets[i];
+        }
+
+        newSources[count] = sourceIndex;
+        newTargets[count] = targetIndex;
+
+        Undo.RecordObject(mgr, "Edit Occlusion Area Links");
+        SetLinkArrays(mgr, displayLinks, newSources, newTargets);
+        MarkOcclusionManagerDirty(mgr);
+    }
+
+    private static void RemoveAreaLink(OcclusionManager mgr, bool displayLinks, int linkIndex)
+    {
+        if (mgr == null) return;
+
+        int[] sources = GetLinkSources(mgr, displayLinks);
+        int[] targets = GetLinkTargets(mgr, displayLinks);
+        int count = GetSafeLinkCount(sources, targets);
+        if (linkIndex < 0 || linkIndex >= count) return;
+
+        int[] newSources = new int[count - 1];
+        int[] newTargets = new int[count - 1];
+        int write = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (i == linkIndex) continue;
+            newSources[write] = sources[i];
+            newTargets[write] = targets[i];
+            write++;
+        }
+
+        Undo.RecordObject(mgr, "Edit Occlusion Area Links");
+        SetLinkArrays(mgr, displayLinks, newSources, newTargets);
+        MarkOcclusionManagerDirty(mgr);
+    }
+
+    private static void SetAreaLinkTarget(OcclusionManager mgr, bool displayLinks, int linkIndex, int newTargetIndex)
+    {
+        if (mgr == null) return;
+
+        int[] sources = GetLinkSources(mgr, displayLinks);
+        int[] targets = GetLinkTargets(mgr, displayLinks);
+        int count = GetSafeLinkCount(sources, targets);
+        if (linkIndex < 0 || linkIndex >= count) return;
+
+        int[] newSources = new int[count];
+        int[] newTargets = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            newSources[i] = sources[i];
+            newTargets[i] = targets[i];
+        }
+
+        newTargets[linkIndex] = newTargetIndex;
+
+        Undo.RecordObject(mgr, "Edit Occlusion Area Links");
+        SetLinkArrays(mgr, displayLinks, newSources, newTargets);
+        MarkOcclusionManagerDirty(mgr);
+    }
+
+    private static bool HasInvalidAreaLinks(OcclusionManager mgr, int areaCount)
+    {
+        return HasInvalidAreaLinks(mgr, true, areaCount) || HasInvalidAreaLinks(mgr, false, areaCount);
+    }
+
+    private static bool HasInvalidAreaLinks(OcclusionManager mgr, bool displayLinks, int areaCount)
+    {
+        int[] sources = GetLinkSources(mgr, displayLinks);
+        int[] targets = GetLinkTargets(mgr, displayLinks);
+        int count = GetSafeLinkCount(sources, targets);
+
+        if ((sources != null && sources.Length != count) || (targets != null && targets.Length != count)) return true;
+
+        for (int i = 0; i < count; i++)
+        {
+            int source = sources[i];
+            int target = targets[i];
+            if (source < 0 || source >= areaCount) return true;
+            if (target < 0 || target >= areaCount) return true;
+            if (source == target) return true;
+            if (HasAreaLink(mgr, displayLinks, source, target, i)) return true;
+        }
+
+        return false;
+    }
+
+    private static void CleanInvalidAreaLinks(OcclusionManager mgr, int areaCount)
+    {
+        if (mgr == null) return;
+
+        Undo.RecordObject(mgr, "Clean Occlusion Area Links");
+        CleanInvalidAreaLinks(mgr, true, areaCount);
+        CleanInvalidAreaLinks(mgr, false, areaCount);
+        MarkOcclusionManagerDirty(mgr);
+    }
+
+    private static void CleanInvalidAreaLinks(OcclusionManager mgr, bool displayLinks, int areaCount)
+    {
+        int[] sources = GetLinkSources(mgr, displayLinks);
+        int[] targets = GetLinkTargets(mgr, displayLinks);
+        int count = GetSafeLinkCount(sources, targets);
+
+        var cleanSources = new List<int>(count);
+        var cleanTargets = new List<int>(count);
+
+        for (int i = 0; i < count; i++)
+        {
+            int source = sources[i];
+            int target = targets[i];
+            if (source < 0 || source >= areaCount) continue;
+            if (target < 0 || target >= areaCount) continue;
+            if (source == target) continue;
+
+            bool duplicate = false;
+            for (int existing = 0; existing < cleanSources.Count; existing++)
+            {
+                if (cleanSources[existing] == source && cleanTargets[existing] == target)
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (duplicate) continue;
+
+            cleanSources.Add(source);
+            cleanTargets.Add(target);
+        }
+
+        SetLinkArrays(mgr, displayLinks, cleanSources.ToArray(), cleanTargets.ToArray());
+    }
+
+    private static void MarkOcclusionManagerDirty(OcclusionManager mgr)
+    {
+        if (mgr == null) return;
+
+        EditorUtility.SetDirty(mgr);
+        PrefabUtility.RecordPrefabInstancePropertyModifications(mgr);
+        if (mgr.gameObject != null && mgr.gameObject.scene.IsValid())
+        {
+            EditorSceneManager.MarkSceneDirty(mgr.gameObject.scene);
         }
     }
 
@@ -767,16 +1228,9 @@ public class OcclusionBoundsBakerTool : EditorWindow
         Vector3[] centers = new Vector3[n];
         Vector3[] extents = new Vector3[n];
 
-        // Ensure distance array matches length (but don’t overwrite if it’s already correct).
-        if (mgr.m_AreaDisableDistances == null || mgr.m_AreaDisableDistances.Length != n)
-        {
-            float[] dists = new float[n];
-            float defaultDist = 500f;
-            for (int i = 0; i < n; i++) dists[i] = defaultDist;
-            mgr.m_AreaDisableDistances = dists;
-        }
-
         Undo.RecordObject(mgr, "Bake Occlusion Bounds");
+
+        mgr.m_AreaDisableDistances = BuildAreaDisableDistancesForBake(roots, mgr.m_AreaDisableDistances);
 
         int missingCount = 0;
         for (int i = 0; i < n; i++)
@@ -874,8 +1328,8 @@ public class OcclusionBoundsBakerTool : EditorWindow
             extents[i] = b.extents;
 
             // Sanity warning: if extents dwarf the configured disable distance, this area's AABB may include spawn/origin.
-            float dist = (mgr.m_AreaDisableDistances != null && mgr.m_AreaDisableDistances.Length == n) ? mgr.m_AreaDisableDistances[i] : 500f;
-            if (!IsFinite(dist) || dist <= 0f) dist = 500f;
+            float dist = (mgr.m_AreaDisableDistances != null && mgr.m_AreaDisableDistances.Length == n) ? mgr.m_AreaDisableDistances[i] : DEFAULT_AREA_DISABLE_DISTANCE;
+            if (!IsFinite(dist) || dist <= 0f) dist = DEFAULT_AREA_DISABLE_DISTANCE;
             float maxReasonable = Mathf.Max(50f, dist * 4f);
             if (Mathf.Abs(extents[i].x) > maxReasonable || Mathf.Abs(extents[i].y) > maxReasonable || Mathf.Abs(extents[i].z) > maxReasonable)
             {
@@ -960,7 +1414,9 @@ public class OcclusionBoundsBakerTool : EditorWindow
 
             if (!any) continue;
 
-            Color cWire = isSelected ? new Color(1f, 0.8f, 0.2f, 1f) : new Color(0.2f, 0.9f, 0.3f, 1f);
+            bool isHighlighted = i == _previewHighlightAreaIndex;
+            Color cWire = isHighlighted ? new Color(1f, 0.1f, 0.1f, 1f) :
+                isSelected ? new Color(1f, 0.8f, 0.2f, 1f) : new Color(0.2f, 0.9f, 0.3f, 1f);
             Handles.color = cWire;
             Handles.DrawWireCube(b.center, b.size);
 

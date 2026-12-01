@@ -1,7 +1,6 @@
-﻿
+
 using UdonSharp;
 using UnityEngine;
-using SaccFlightAndVehicles;
 using VRC.SDKBase;
 using VRC.Udon;
 
@@ -53,7 +52,7 @@ public class LocalBoulderRunOnce : UdonSharpBehaviour
     public AudioSource m_RollingAudio;
 
     [Header("Collision Damage")]
-    [Tooltip("If true, colliding with a SaccEntity will deal damage (sync'd) and typically explode SAV vehicles.")]
+    [Tooltip("If true, colliding with a PyramidBuggy will deal damage (sync'd) and typically explode SAV vehicles.")]
     public bool m_DamageSaccEntities = true;
 
     [Tooltip("If true, only the collided vehicle's owner will send the damage event (prevents multiple clients from spamming damage).")]
@@ -62,13 +61,13 @@ public class LocalBoulderRunOnce : UdonSharpBehaviour
     [HideInInspector]
     public bool m_OnlyMasterSendsDamage = false;
 
-    [Tooltip("Damage amount sent to SaccEntity.SendDamageEvent. Large values will instantly explode most vehicles.")]
+    [Tooltip("Damage amount sent to PyramidBuggy.SendDamageEvent. Large values will instantly explode most vehicles.")]
     public float m_CollisionDamage = 999999f;
 
     [Tooltip("Weapon type byte passed to SendDamageEvent (SAV default weapon type is typically 1).")]
     public byte m_CollisionWeaponType = 1;
 
-    [Tooltip("Seconds to ignore repeated collisions with the same SaccEntity.")]
+    [Tooltip("Seconds to ignore repeated collisions with the same PyramidBuggy.")]
     public float m_CollisionDamageCooldownSeconds = 0.25f;
 
     [System.NonSerialized] private bool _cached;
@@ -104,7 +103,7 @@ public class LocalBoulderRunOnce : UdonSharpBehaviour
     [System.NonSerialized] private double _rotAccumZ;
 
     [System.NonSerialized] private float _lastCollisionDamageTime;
-    [System.NonSerialized] private SaccEntity _lastDamagedEntity;
+    [System.NonSerialized] private PyramidBuggy _lastDamagedEntity;
 
     [System.NonSerialized] private bool _hasPoseTick;
     [System.NonSerialized] private long _lastPoseTick;
@@ -917,7 +916,7 @@ public class LocalBoulderRunOnce : UdonSharpBehaviour
         if (!m_DamageSaccEntities) return;
         if (other == null) return;
 
-        SaccEntity entity = other.GetComponentInParent<SaccEntity>();
+        PyramidBuggy entity = other.GetComponentInParent<PyramidBuggy>();
         if (entity == null) return;
 
         if (m_OnlyVehicleOwnerSendsDamage && !Networking.IsOwner(entity.gameObject)) return;
@@ -933,7 +932,7 @@ public class LocalBoulderRunOnce : UdonSharpBehaviour
         if (!IsFinite(dmg)) dmg = 999999f;
         if (dmg <= 0f) return;
 
-        entity.SendCustomNetworkEvent(VRC.Udon.Common.Interfaces.NetworkEventTarget.All, nameof(SaccEntity.SendDamageEvent), dmg, m_CollisionWeaponType);
+        entity.SendCustomNetworkEvent(VRC.Udon.Common.Interfaces.NetworkEventTarget.Owner, nameof(PyramidBuggy.ReceiveBoulderHit), dmg, m_CollisionWeaponType);
 
         _lastDamagedEntity = entity;
         _lastCollisionDamageTime = now;

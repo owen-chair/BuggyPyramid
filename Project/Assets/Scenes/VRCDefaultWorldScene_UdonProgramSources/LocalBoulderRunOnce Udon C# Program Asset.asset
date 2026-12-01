@@ -894,8 +894,8 @@ MonoBehaviour:
       Data: 55|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: If true, colliding with a SaccEntity will deal damage (sync'd) and typically
-        explode SAV vehicles.
+      Data: If true, colliding with a PyramidBuggy will deal damage (sync'd) and
+        typically explode SAV vehicles.
     - Name: 
       Entry: 8
       Data: 
@@ -1064,8 +1064,8 @@ MonoBehaviour:
       Data: 64|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: Damage amount sent to SaccEntity.SendDamageEvent. Large values will instantly
-        explode most vehicles.
+      Data: Damage amount sent to PyramidBuggy.SendDamageEvent. Large values will
+        instantly explode most vehicles.
     - Name: 
       Entry: 8
       Data: 
@@ -1186,7 +1186,7 @@ MonoBehaviour:
       Data: 71|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: Seconds to ignore repeated collisions with the same SaccEntity.
+      Data: Seconds to ignore repeated collisions with the same PyramidBuggy.
     - Name: 
       Entry: 8
       Data: 
@@ -2762,7 +2762,7 @@ MonoBehaviour:
       Data: 165|System.RuntimeType, mscorlib
     - Name: 
       Entry: 1
-      Data: SaccFlightAndVehicles.SaccEntity, Assembly-CSharp
+      Data: PyramidBuggy, Assembly-CSharp
     - Name: 
       Entry: 8
       Data: 

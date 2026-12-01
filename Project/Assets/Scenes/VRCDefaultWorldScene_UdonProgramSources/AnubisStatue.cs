@@ -1,7 +1,6 @@
-﻿
+
 using UdonSharp;
 using UnityEngine;
-using SaccFlightAndVehicles;
 using VRC.Udon;
 
 public class AnubisStatue : UdonSharpBehaviour
@@ -49,18 +48,21 @@ public class AnubisStatue : UdonSharpBehaviour
 
     [Header("Vehicles")]
     [Tooltip("Vehicles to check. If any vehicle is within radius of the plate, the statue rotates to the target.")]
-    public SaccEntity[] m_Vehicles;
+    public PyramidBuggy[] m_Vehicles;
 
     [Header("FX")]
     [Tooltip("Optional. Disabled by default. Enabled while the statue is moving back to origin (off plate, not yet at 0).")]
     public GameObject m_LaserEyes;
 
-    [Tooltip("Optional. Looping sound that plays while the statue is rotating. Will be stopped and disabled when not rotating or when the puzzle completes.")]
+    [Tooltip("Optional local stone loop. Its authored volume is the peak as the statue starts turning.")]
     public AudioSource m_StoneGrindingSound;
 
     [Min(0f)]
     [Tooltip("While returning to origin, laser turns off when within this many degrees of the origin.")]
     public float m_LaserOffWithinDegrees = 5f;
+
+    // Signed yaw the active beam can still sweep before its return-to-rest cutoff.
+    [System.NonSerialized] public float m_LaserYawToCutoff;
 
     [System.NonSerialized] private bool _baselineCached;
     [System.NonSerialized] private Quaternion _baselineLocalRotation;
@@ -71,8 +73,9 @@ public class AnubisStatue : UdonSharpBehaviour
     [System.NonSerialized] private bool _laserStateCached;
     [System.NonSerialized] private bool _laserActive;
 
-    [System.NonSerialized] private bool _stoneSoundPlaying;
-    [System.NonSerialized] private bool _wasRotating;
+    [System.NonSerialized] private float _stonePeakVolume = -1f;
+    [System.NonSerialized] private float _stoneLevel;
+    [System.NonSerialized] private float _stoneMotionTime;
 
     [System.NonSerialized] private bool _prevEyeBloomBothActive;
     [System.NonSerialized] private bool m_StatuePuzzleComplete;
@@ -123,8 +126,12 @@ public class AnubisStatue : UdonSharpBehaviour
         _baselineCached = true;
     }
 
+    private bool _localVehicleOnPlate, _hadLocalContact;
+    public bool IsAtRest() { return _currentY == 0f; }
+
     private bool _IsAnyVehicleOnPlate()
     {
+        _localVehicleOnPlate = false;
         if (m_Plate == null) return false;
         if (m_Vehicles == null || m_Vehicles.Length == 0) return false;
 
@@ -134,18 +141,24 @@ public class AnubisStatue : UdonSharpBehaviour
         Vector3 platePos = m_Plate.position;
         float r2 = r * r;
 
+        bool any = false;
         int len = m_Vehicles.Length;
         for (int i = 0; i < len; i++)
         {
-            SaccEntity ent = m_Vehicles[i];
+            PyramidBuggy ent = m_Vehicles[i];
             if (ent == null) continue;
 
             Vector3 d = ent.transform.position - platePos;
             float d2 = (d.x * d.x) + (d.y * d.y) + (d.z * d.z);
-            if (d2 < r2) return true;
+            if (d2 >= r2) continue;
+            any = true;
+            if (ent.Piloting || ent.Passenger || ent.InVehicle)
+            {
+                _localVehicleOnPlate = true;
+                break;
+            }
         }
-
-        return false;
+        return any;
     }
 
     private void Awake()
@@ -159,10 +172,6 @@ public class AnubisStatue : UdonSharpBehaviour
 
         _laserStateCached = false;
         _SetLaserActive(false);
-
-        _stoneSoundPlaying = false;
-        _wasRotating = false;
-        _SetStoneGrindingPlaying(false);
     }
 
     private void OnEnable()
@@ -177,39 +186,63 @@ public class AnubisStatue : UdonSharpBehaviour
         _laserStateCached = false;
         _SetLaserActive(false);
 
-        _stoneSoundPlaying = false;
-        _wasRotating = false;
-        _SetStoneGrindingPlaying(false);
+        _SilenceStone();
     }
 
-    private void _SetStoneGrindingPlaying(bool shouldPlay)
+    private void OnDisable()
+    {
+        _SilenceStone();
+    }
+
+    private void _SilenceStone()
+    {
+        _stoneLevel = 0f;
+        _stoneMotionTime = 0f;
+        if (m_StoneGrindingSound == null) return;
+        if (_stonePeakVolume < 0f) _stonePeakVolume = m_StoneGrindingSound.volume;
+        m_StoneGrindingSound.volume = 0f;
+        if (m_StoneGrindingSound.isPlaying) m_StoneGrindingSound.Stop();
+    }
+
+    private void _UpdateStoneSound(float angularSpeed, float dt)
     {
         if (m_StoneGrindingSound == null) return;
-        if (_stoneSoundPlaying == shouldPlay) return;
-        _stoneSoundPlaying = shouldPlay;
-
-        if (shouldPlay)
+        float target = 0f;
+        if (angularSpeed > 0f)
         {
-            // Looping clip: only start once when motion begins.
-            if (!m_StoneGrindingSound.isPlaying) m_StoneGrindingSound.Play();
+            if (!m_StoneGrindingSound.isPlaying)
+            {
+                AudioClip clip = m_StoneGrindingSound.clip;
+                if (clip == null) return;
+                m_StoneGrindingSound.Play();
+                // Stagger the two bearings and pick up a different part of the rub on repeat attempts.
+                float offset = m_UseStatue1LookingAtEye ? 0f : .43f * clip.length;
+                m_StoneGrindingSound.time = Mathf.Repeat(Time.time + offset, clip.length);
+            }
+
+            _stoneMotionTime = Mathf.Min(3.5f, _stoneMotionTime + dt);
+            float pace = Mathf.Clamp01(angularSpeed / Mathf.Max(.01f, m_DegreesPerSecondOnPlate));
+            float load = Mathf.Lerp(.12f, 1f, Mathf.Sqrt(pace));
+            float settle = Mathf.SmoothStep(1f, .50f, Mathf.InverseLerp(.65f, 3.5f, _stoneMotionTime));
+            target = load * settle;
         }
         else
         {
-            // Stop once when motion ends.
-            if (m_StoneGrindingSound.isPlaying) m_StoneGrindingSound.Stop();
+            _stoneMotionTime = 0f;
+            if (_stoneLevel == 0f) return;
         }
-    }
 
-    private void _DisableStoneGrindingOnPuzzleComplete()
-    {
-        if (m_StoneGrindingSound == null) return;
-        if (m_StoneGrindingSound.isPlaying) m_StoneGrindingSound.Stop();
-        GameObject go = m_StoneGrindingSound.gameObject;
-        if (go != null && go.activeSelf) go.SetActive(false);
+        // Release smoothly even if motion stops mid-rub or the eye locks on this frame.
+        float response = target > _stoneLevel ? .14f : .16f;
+        _stoneLevel = Mathf.Lerp(target, _stoneLevel, Mathf.Exp(-dt / response));
+        if (Mathf.Abs(_stoneLevel - target) < .002f) _stoneLevel = target;
+        m_StoneGrindingSound.volume = _stonePeakVolume * _stoneLevel;
+        if (_stoneLevel == 0f) m_StoneGrindingSound.Stop();
     }
 
     private void _SetLaserActive(bool active)
     {
+        if (!active) m_LaserYawToCutoff = 0f;
         if (m_LaserEyes == null) return;
         if (_laserStateCached && _laserActive == active) return;
         _laserStateCached = true;
@@ -229,14 +262,13 @@ public class AnubisStatue : UdonSharpBehaviour
         {
             m_StatuePuzzleComplete = true;
             _SetLaserActive(false);
-            _DisableStoneGrindingOnPuzzleComplete();
         }
         _prevEyeBloomBothActive = bothActiveNow;
 
         // Once complete, stop rotating forever.
         if (m_StatuePuzzleComplete)
         {
-            _DisableStoneGrindingOnPuzzleComplete();
+            if (_stoneLevel > 0f) _UpdateStoneSound(0f, Time.deltaTime);
             return;
         }
 
@@ -305,16 +337,14 @@ public class AnubisStatue : UdonSharpBehaviour
         // Laser eyes ON only while returning AND not yet close enough to origin.
         // Use post-step value (newY) so the laser turns off promptly as we approach origin.
         bool laserOn = (!onPlate) && (Mathf.Abs(newY) > offWithin);
+        if (laserOn) m_LaserYawToCutoff = Mathf.Sign(newY) * offWithin - newY;
         _SetLaserActive(laserOn);
 
-        bool isRotating = newY != _currentY;
-        if (isRotating != _wasRotating)
-        {
-            _wasRotating = isRotating;
-            _SetStoneGrindingPlaying(isRotating);
-        }
-
-        if (!isRotating) return;
+        bool localContact = _localVehicleOnPlate && newY != 0f;
+        if (localContact && !_hadLocalContact && m_EyeOfHorus) m_EyeOfHorus.BeginLocalAttempt();
+        _hadLocalContact = localContact;
+        _UpdateStoneSound(Mathf.Abs(newY - _currentY) / dt, dt);
+        if (newY == _currentY) return;
 
         _currentY = newY;
         // Apply as additive yaw over the cached baseline euler, preserving baseline X/Z.

@@ -1,0 +1,184 @@
+#pragma kernel Bake
+#include "UnityCG.cginc"
+#include "../Cloud current.cginc"
+
+Texture2D<float4> _Route;       // local centre XZ and unit right XZ sampled every metre
+Texture2D<float4> _Score;       // time, route station, beat index + fraction, kick strength
+Texture2D<float4> _Strands;     // original strand number, starting lead, seed, variant
+Texture2D<float4> _Voice;
+RWTexture2D<float4> _Poses;
+static float4 _UdonAfterimageRide, _UdonAfterimageBeat;
+#include "../Weave paths.cginc"
+
+float3 RouteVector(float3 v,float2 right)
+{
+    return float3(right.x*v.x-right.y*v.z,v.y,right.y*v.x+right.x*v.z);
+}
+
+[numthreads(8,4,1)]
+void Bake(uint3 id : SV_DispatchThreadID)
+{
+    uint frames,rows;
+    _Poses.GetDimensions(frames,rows);
+    if(id.x>=frames || id.y>=rows/4) return;
+    float4 cue=_Score[uint2(id.x,0)], cell=_Strands[uint2(id.y,0)];
+    float t=cue.x, station=cue.y, age=t-foldWord;
+    float beat=floor(cue.z), p=frac(cue.z);
+    _UdonAfterimageRide=float4(t,station,0,1);
+    _UdonAfterimageBeat=float4(beat,p,cue.w*saturate(p/.043)*pow(1-saturate((p-.043)/.61),2),cue.w);
+    float lane=cell.x, seed=cell.z, variant=cell.w, family=step(2.5,lane);
+    float layer=lane-3*family, hand=1-2*family;
+    bool scroll=variant>.85, crest=variant>.25 && !scroll, lip=variant>.65 && !scroll;
+    float vocalFrame=t*64;
+    int row=(int)(vocalFrame/1023);
+    float voice=_Voice.Load(int3((int)vocalFrame-1023*row,row,0)).r;
+    float ahead=frac((cell.y+120-age*(9+2*seed))/306.)*306.-120;
+    float visibility=smoothstep(-120,-96,ahead)*(1-smoothstep(147,186,ahead));
+    float2 landing=EddyCentre(t,station);
+    if(scroll){ahead=landing.y-station;visibility=1;}
+    if(crest){ahead=lerp(32,55,family)+5.6*sin(age*.49+family);visibility=1;}
+    float call=smoothstep(blueWord,againstWord,t)*(1-smoothstep(secondBlue+.18,secondBlue+1.9,t));
+    float answer=smoothstep(againstWord,secondBlue+.4,t)*(1-smoothstep(secondBlue+1.4,slowlyWord,t));
+    if(lip)
+    {
+        // These two curled tips pass one another above the bird. The cobalt
+        // tip arrives first and the cyan tip crosses in front on the answer.
+        ahead=lerp(40+8*call,51-10*answer,family);
+        ahead=lerp(ahead,landing.y-station+2.7,smoothstep(slowlyWord,staysWord,t)*family);
+    }
+    float s=station+ahead;
+    float routeIndex=clamp(s-1200,0,950);
+    int k=(int)routeIndex;
+    float4 frame=lerp(_Route[uint2(k,0)],_Route[uint2(k+1,0)],frac(routeIndex));
+    float2 right=normalize(frame.zw);
+    Braid braid=(Braid)0;
+    bool braided=t<braidReturn;
+    if(braided) braid=ReadBraid(t);
+    float fill;
+    float4 weave=Strand(s,lane,(Entrance)0,false,0,braid,braided,fill);
+    float birth=CloudBirth(s,lane,t);
+    float phase=.031*ahead+.45*age + layer*.83 + .46*sin(.046*ahead+1.8*family);
+    float reach=smoothstep(blueWord,againstWord+.20,t)*(1-smoothstep(secondBlue+.3,secondBlue+2.1,t));
+    float reply=smoothstep(againstWord,secondBlue+.42,t)*(1-smoothstep(secondBlue+1.0,slowlyWord,t));
+    float meet=exp2(-.0010*(ahead-35)*(ahead-35));
+    float curl=lerp(2.83,.35,family) - hand*(.99*sin(phase)+.25*(layer-1));
+    curl-=hand*meet*lerp(.88*reach,.92*reply,family);
+    // The high picks exchange depth over the pass. Their lower companions
+    // leave a dark notch under the vault, level with the flying heron.
+    if(layer>1.5)curl=lerp(2.04,1.05,family)-hand*(.67*sin(.055*ahead+.44*age)+meet*(.52*reach+.28*reply));
+    float radius=19.6+3.5*layer+3.1*sin(.053*ahead-.44*age+seed*4);
+    float2 bank=float2(radius*cos(curl),5.65+(.72*radius)*sin(curl));
+    float2 ext=EddyRadii(t);
+    float settle=smoothstep(slowlyWord-.72+.92*seed,staysWord+.48*seed,t);
+    float2 foot=float2(-hand*(14+8*layer+2.6*sin(phase)),waterLevel);
+    bank=lerp(bank,foot,settle);
+    float tilt=.62*sin(1.6*phase+seed*5)+hand*(.40+.67*cos(phase));
+    float landingTilt=settle*1.50;
+    float scale=.68+.53*seed;
+    float3 size=float3(10.2+2.8*layer,7.5+2.1*layer,16.2+3.9*layer)*scale;
+    size.y*=lerp(1,.53,settle);
+    size.z*=lerp(1,1.24,settle);
+    float sink=1-smoothstep(75.15+1.05*seed,77.20+.70*seed,t);
+    if(!scroll && !crest)
+    {
+        bank.x+=(-hand)*(2+2*family)*exp2(-.0022*(ahead-21)*(ahead-21));
+        bank.y+=layer*.9*sin(.054*ahead+.7*age);
+        visibility*=1-.53*step(1.5,layer)*smoothstep(.1,.9,sin(.077*ahead+layer*2));
+        // A low course overlaps the taller shoulders in depth. Its scalloped
+        // underside meets the road's horizon, then skims the water as it drains.
+        if(layer<.5)
+        {
+            float2 low=float2(-hand*(17.6+3.1*sin(phase)),.3+2.2*sin(.57*age+.062*ahead));
+            bank=lerp(bank,lerp(low,foot,settle),.86);
+            size*=float3(1.22,.80,1.25);
+            tilt*=.45;
+        }
+        // Leave a dark pocket directly behind the cobalt scroll on the cyan
+        // bank. Light from its far lip still shows through the spiral's eye.
+        float pocket=family*exp2(-.0019*(ahead-24)*(ahead-24));
+        bank.x+=5.4*pocket*(1-settle);
+    }
+    if(crest)
+    {
+        bank=lerp(float2(-17.8+2.7*reach,10.6+2.1*sin(.68*age)),float2(19.3-3.7*reply,15.1+2.8*cos(.49*age)),family);
+        bank=lerp(bank,foot,settle);
+        tilt=-hand*(.27+.47*age+.50*lerp(reach,reply,family));
+        size=lerp(float3(16,15.3,10),float3(14,13.5,9),family);
+        sink=1-smoothstep(slowlyWord+.3,77.6,t);
+    }
+    if(lip)
+    {
+        float drain=smoothstep(slowlyWord-.16,staysWord+.10,t);
+        bank=lerp(float2(-11.7+10.8*call,14.1+2.1*sin(.54*age)),
+                  float2(15.2-12.5*answer,14.4+2.4*cos(.65*age)),family);
+        bank=lerp(bank,float2(landing.x+2.8,waterLevel+1.1),drain*family);
+        tilt=-hand*(.38+.36*age+.67*lerp(call,answer,family));
+        size=lerp(float3(12.2,8.4,9.7),float3(3.6,7.2,3.4),drain*family);
+        landingTilt=family*drain*.82;
+        sink=lerp(1-smoothstep(74.4,76.8,t),1-smoothstep(77.15,staysWord-.04,t),family);
+    }
+    if(scroll)
+    {
+        bank=float2(landing.x,lerp(7.5+1.5*sin(.66*age),waterLevel+.03,
+                                   smoothstep(slowlyWord-.16,staysWord-.23,t)));
+        tilt=EddyAngle(t);
+        landingTilt=1.5707963*smoothstep(slowlyWord-.20,staysWord-.23,t);
+        size=float3(ext,lerp(6.7,.72,smoothstep(slowlyWord,staysWord-.18,t)));
+        sink=1-smoothstep(colourWord+.10,cloudEnd,t);
+    }
+    float gather=smoothstep(.09,.97,birth);
+    float2 centre=lerp(weave.xy,bank,gather);
+    // Carry antipodal picks around the crown of the tunnel on the held vowel.
+    centre.y+=4*gather*(1-gather)*max(0,-weave.x*bank.x)*.048;
+    float sourceAngle=atan2(weave.w,weave.z);
+    float2 thread=float2(cos(sourceAngle),sin(sourceAngle));
+    float2 finished=float2(cos(tilt),sin(tilt));
+    // The axes of a billow may be reversed without moving the weave's centreline.
+    float sourceSign=thread.x<0 ? -1 : 1;
+    float2 rolling=normalize(lerp(thread*sourceSign,finished,gather)+.00001);
+    if(gather>=.999)rolling=finished;
+    float sn,cs; sincos(landingTilt,sn,cs);
+    float3 X=float3(rolling.x,rolling.y*cs,rolling.y*sn);
+    float3 Y=float3(-rolling.y,rolling.x*cs,rolling.x*sn);
+    float3 Z=float3(0,-sn,cs);
+    size=lerp(float3(max(1.2,length(weave.zw)*1.45),1.1,7.4),size,smoothstep(0,.78,birth));
+    if(scroll)
+    {
+        // Lift the actual spiral in the mineral's across/along plane onto its
+        // edge, then tip the same plane back onto the water at the landing.
+        float lift=(1-gather)*1.5707963;
+        float ls,lc; sincos(lift,ls,lc);
+        float3 earlyY=lc*Y+ls*Z;
+        Z=lc*Z-ls*Y; Y=earlyY;
+        size.y=lerp(7.4,size.y,gather);
+        size.z=lerp(.78,size.z,gather);
+    }
+    if(!scroll)size*=lerp(float3(1,1,1),float3(.59,.66,.12),settle);
+    float density=smoothstep(0,.52,birth)*visibility*sink;
+    float light=lerp(.73+.95*reach*meet,.89+1.06*reply*meet,family)+.22*voice;
+    float wave=.053*ahead + layer*1.59 + seed*.76 - hand*.47*age;
+    uint y=4*id.y;
+    X*=size.x;
+    Y*=size.y;
+    if(scroll)
+    {
+        X=lerp(X,float3(rolling.x*size.x,rolling.y*size.y*cs,rolling.y*size.y*sn),gather);
+        Y=lerp(Y,float3(-rolling.y*size.x,rolling.x*size.y*cs,rolling.x*size.y*sn),gather);
+    }
+    Z*=size.z;
+    if(!scroll)
+    {
+        float2 axis=normalize(centre-float2(0,1.8)+.0001);
+        float extent=length(float3(dot(axis,X.xy),dot(axis,Y.xy),dot(axis,Z.xy)));
+        float passage=dot(abs(axis),float2(5.6,2.5));
+        float push=max(0,extent+passage-dot(axis,centre-float2(0,1.8)));
+        centre+=axis*push*smoothstep(.20,.65,birth)*(1-settle);
+    }
+    float3 origin=float3(frame.x,centre.y,frame.y)+RouteVector(float3(centre.x,0,0),right);
+    // Keep half-float translations precise even near the kilometre mark.
+    origin.xz-=float2(-940,240);
+    _Poses[uint2(id.x,y)]=float4(origin,density);
+    _Poses[uint2(id.x,y+1)]=float4(RouteVector(X,right),light);
+    _Poses[uint2(id.x,y+2)]=float4(RouteVector(Y,right),wave);
+    _Poses[uint2(id.x,y+3)]=float4(RouteVector(Z,right),birth);
+}

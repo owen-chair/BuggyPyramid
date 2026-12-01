@@ -1,0 +1,63 @@
+#pragma kernel Cast
+#include "../Billow material.cginc"
+
+Texture2D<float4> _PoseInput;
+Texture2D<float4> _Cells;
+Texture3D<float4> _Form;
+SamplerState sampler_Form;
+RWTexture2D<float4> _Lighting;
+int _FirstFrame;
+
+float Obstruction(float3 p,float3 ray,float a,float4 data,float t)
+{
+    float b=dot(p,ray), d=b*b-a*(dot(p,p)-1);
+    if(d<=0)return 0;
+    float root=sqrt(d);
+    float lo=max(0,(-b-root)/a), hi=min(95,(-b+root)/a);
+    if(hi<=lo)return 0;
+    float sum=0;
+    [loop] for(int s=0;s<6;s++)
+    {
+        float2 turn;
+        float3 uv=BillowUVW(p+ray*lerp(lo,hi,(s+.5)/6),data.w,data.z,t,turn);
+        sum+=_Form.SampleLevel(sampler_Form,uv,0).r;
+    }
+    return sum*(hi-lo)/6;
+}
+
+[numthreads(8,4,1)]
+void Cast(uint3 thread : SV_DispatchThreadID)
+{
+    uint frames,cells;
+    _Lighting.GetDimensions(frames,cells);
+    uint f=thread.x+_FirstFrame, cell=thread.y;
+    if(f>=frames || cell>=cells)return;
+    int row=4*cell;
+    float4 origin=_PoseInput[uint2(f,row)];
+    if(origin.w<.001){_Lighting[uint2(f,cell)]=1;return;}
+    float3 x=_PoseInput[uint2(f,row+1)].xyz, y=_PoseInput[uint2(f,row+2)].xyz, z=_PoseInput[uint2(f,row+3)].xyz;
+    float t=lerp(foldWord,staysWord,f/(float)(frames-1));
+    float4 tau=0;
+    [loop] for(uint j=0;j<cells;j++)
+    {
+        if(j==cell)continue;
+        int r=4*j;
+        float4 blocker=_PoseInput[uint2(f,r)];
+        float3 delta=origin.xyz-blocker.xyz;
+        if(blocker.w<.003 || dot(delta,delta)>125*125 || dot(delta,billowKey)>62)continue;
+        float3 X=_PoseInput[uint2(f,r+1)].xyz, Y=_PoseInput[uint2(f,r+2)].xyz, Z=_PoseInput[uint2(f,r+3)].xyz;
+        float3x3 inverse=float3x3(cross(Y,Z),cross(Z,X),cross(X,Y));
+        float det=dot(X,inverse[0]);
+        if(abs(det)<1e-5)continue;
+        inverse/=det;
+        float3 ray=mul(inverse,billowKey);
+        float a=dot(ray,ray);
+        float4 data=_Cells[uint2(j,0)];
+        tau+=blocker.w*float4(
+            Obstruction(mul(inverse,delta+.5*( x+y+z)),ray,a,data,t),
+            Obstruction(mul(inverse,delta+.5*( x-y-z)),ray,a,data,t),
+            Obstruction(mul(inverse,delta+.5*(-x+y-z)),ray,a,data,t),
+            Obstruction(mul(inverse,delta+.5*(-x-y+z)),ray,a,data,t));
+    }
+    _Lighting[uint2(f,cell)]=exp(-.15*tau);
+}

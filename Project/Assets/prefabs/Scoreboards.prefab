@@ -59,8 +59,6 @@ MonoBehaviour:
       Entry: 6
       Data: 
   _udonSharpBackingUdonBehaviour: {fileID: 3149141001227728439}
-  networkID: 23
-  networkManagerInternal: {fileID: 0}
   m_Game: {fileID: 0}
   m_TeamToDisplay: 2
   m_PlayerListText: {fileID: 81316390707897756}
@@ -704,8 +702,6 @@ MonoBehaviour:
       Entry: 6
       Data: 
   _udonSharpBackingUdonBehaviour: {fileID: 3029148211002229587}
-  networkID: 24
-  networkManagerInternal: {fileID: 0}
   m_Game: {fileID: 0}
   m_TeamToDisplay: 1
   m_PlayerListText: {fileID: 623616013579089989}

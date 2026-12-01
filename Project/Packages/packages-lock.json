@@ -1,11 +1,5 @@
 {
   "dependencies": {
-    "com.miner28.networked-event-caller": {
-      "version": "file:com.miner28.networked-event-caller",
-      "depth": 0,
-      "source": "embedded",
-      "dependencies": {}
-    },
     "com.unity.ai.navigation": {
       "version": "1.1.5",
       "depth": 1,
@@ -240,12 +234,6 @@
         "com.unity.inputsystem": "1.2.0",
         "com.unity.ai.navigation": "1.1.5"
       }
-    },
-    "io.github.sacchan-vrc.sacc-flight-and-vehicles": {
-      "version": "file:C:/Users/obone/Documents/git/SaccFlightAndVehicles",
-      "depth": 0,
-      "source": "local",
-      "dependencies": {}
     },
     "com.unity.modules.ai": {
       "version": "1.0.0",

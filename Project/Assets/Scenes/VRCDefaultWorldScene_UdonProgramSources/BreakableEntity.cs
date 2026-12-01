@@ -3,7 +3,6 @@ using UnityEngine;
 using VRC.SDKBase;
 using VRC.Udon;
 using VRC.SDK3.UdonNetworkCalling;
-using SaccFlightAndVehicles;
 
 [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
 public class BreakableEntity : UdonSharpBehaviour
@@ -174,7 +173,6 @@ public class BreakableEntity : UdonSharpBehaviour
         }
 
         if (damage <= 0f) { return; }
-        if (!_CanObjectDamageUs(other)) { return; }
 
         _HandleIncomingDamage(damage, weaponType);
     }
@@ -190,7 +188,6 @@ public class BreakableEntity : UdonSharpBehaviour
         }
         else
         {
-            // Notify the current owner via the established Sacc-style network-call pattern.
             _QueueDamageToOwner(damage, weaponType);
         }
     }
@@ -373,39 +370,6 @@ public class BreakableEntity : UdonSharpBehaviour
         HealthBarRenderer.GetPropertyBlock(_healthBarMpb);
         _healthBarMpb.SetFloat(_HealthBarPercentPropName, percent);
         HealthBarRenderer.SetPropertyBlock(_healthBarMpb);
-    }
-
-    private bool _CanObjectDamageUs(GameObject damagingObject)
-    {
-        return true;
-    }
-
-    private static SaccEntity _FindEnemyEntityControl(GameObject damagingObject)
-    {
-        if (!damagingObject) { return null; }
-
-        GameObject enemyObj = damagingObject;
-        SaccEntity enemy = enemyObj.GetComponent<SaccEntity>();
-        while (!enemy && enemyObj.transform.parent)
-        {
-            enemyObj = enemyObj.transform.parent.gameObject;
-            enemy = enemyObj.GetComponent<SaccEntity>();
-        }
-        if (enemy) { return enemy; }
-
-        enemyObj = damagingObject;
-        UdonBehaviour enemyUdon = (UdonBehaviour)enemyObj.GetComponent(typeof(UdonBehaviour));
-        while (!enemyUdon && enemyObj.transform.parent)
-        {
-            enemyObj = enemyObj.transform.parent.gameObject;
-            enemyUdon = (UdonBehaviour)enemyObj.GetComponent(typeof(UdonBehaviour));
-        }
-        if (enemyUdon)
-        {
-            object ec = enemyUdon.GetProgramVariable("EntityControl");
-            if (ec != null) { return (SaccEntity)ec; }
-        }
-        return null;
     }
 
 }

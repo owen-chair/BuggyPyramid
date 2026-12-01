@@ -1,5 +1,5 @@
 using System;
-using System.Reflection;
+using UdonSharpEditor;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -18,7 +18,7 @@ public class PaginatedRanksHandlerEditor : Editor
         EditorGUILayout.Space(12);
         EditorGUILayout.LabelField("URL Generator", EditorStyles.boldLabel);
 
-        string serverBase = EditorPrefs.GetString(PrefServerBase, "http://localhost:8080");
+        string serverBase = EditorPrefs.GetString(PrefServerBase, "https://localhost:8080");
         string clientKey = EditorPrefs.GetString(PrefClientKey, "REDACTED_CLIENT_KEY");
 
         serverBase = EditorGUILayout.TextField("Server Base", serverBase);
@@ -46,8 +46,7 @@ public class PaginatedRanksHandlerEditor : Editor
 
         Undo.RecordObject(handler, "Generate Page URLs");
 
-        Type handlerType = typeof(PaginatedRanksHandler);
-        BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        VRCUrl[] addresses = new VRCUrl[100];
 
         for (int page = 0; page < 100; page++)
         {
@@ -55,16 +54,10 @@ public class PaginatedRanksHandlerEditor : Editor
             string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
             string fullUrl = baseTrimmed + "/data/page/" + b64;
 
-            FieldInfo field = handlerType.GetField("m_PageUrl" + page, flags);
-            if (field == null)
-            {
-                Debug.LogError("[PaginatedRanksHandlerEditor] Missing field: m_PageUrl" + page);
-                continue;
-            }
-
-            field.SetValue(handler, new VRCUrl(fullUrl));
+            addresses[page] = new VRCUrl(fullUrl);
         }
-
+        handler.pageUrls = addresses;
+        UdonSharpEditorUtility.CopyProxyToUdon(handler);
         EditorUtility.SetDirty(handler);
         Debug.Log("[PaginatedRanksHandlerEditor] Generated 100 page URLs on " + handler.name);
     }

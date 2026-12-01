@@ -1,9 +1,9 @@
 ﻿using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
-using Miner28.UdonUtils.Network;
 
-public class Game : NetworkInterface
+[UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+public class Game : UdonSharpBehaviour
 {
     private VRCPlayerApi[] m_PlayerBuffer = new VRCPlayerApi[80];
 
@@ -22,7 +22,7 @@ public class Game : NetworkInterface
         // (Near should be less than Far; using values consistent with other scripts in the project.)
         const float nearRadius = 999999f;
         const float farRadius = 1000000f;
-        const float voiceGain = 15f;
+        const float voiceGain = 10.56f; // 15 dB + 20 * log10(0.60) gives 60% of the previous voice amplitude.
         const float voiceVolumetricRadius = 25f;
         const bool voiceDisableLowpass = false;
 
@@ -52,24 +52,5 @@ public class Game : NetworkInterface
         if (!player.IsValid()) return;
 
         this.EnableAllTalkForPlayer(player);
-
-        base.OnPlayerJoined(player);
-    }
-
-    public override void OnPlayerSuspendChanged(VRCPlayerApi player)
-    {
-        if (player == null) return;
-        if (!player.IsValid()) return;
-        if (player.isSuspended) return;
-
-        base.OnPlayerSuspendChanged(player);
-    }
-
-    public override void OnMasterTransferred(VRCPlayerApi newMaster)
-    {
-        if (newMaster == null) return;
-        if (!newMaster.IsValid()) return;
-
-        base.OnMasterTransferred(newMaster);
     }
 }

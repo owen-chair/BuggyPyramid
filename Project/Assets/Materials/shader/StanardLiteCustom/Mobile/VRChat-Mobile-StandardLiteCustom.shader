@@ -4,6 +4,13 @@
     {
         _MainTex("Albedo(RGB)", 2D) = "white" {}
         _Color("Color", Color) = (1,1,1,1)
+        [HideInInspector] [NoScaleOffset] _FlutterScore("Recorded flutter", 2D) = "black" {}
+        [HideInInspector] [NoScaleOffset] _SlipMask("Anubis entrance mask", 2D) = "white" {}
+        [HideInInspector] _HeronTeal("Heron shadow",Vector)=(0,0,0,0)
+        [HideInInspector] _HeronTurquoise("Heron enamel",Vector)=(0,0,0,0)
+        [HideInInspector] _HeronPale("Heron coverts",Vector)=(0,0,0,0)
+        [HideInInspector] _HeronIvory("Heron primaries",Vector)=(0,0,0,0)
+        [HideInInspector] _HeronGold("Heron gilding",Vector)=(0,0,0,0)
 
         [NoScaleOffset] _MetallicGlossMap("Metallic(R) Smoothness(A) Map", 2D) = "white" {}
         [Gamma] _Metallic("Metallic", Range(0.0, 1.0)) = 1.0
@@ -48,6 +55,14 @@
         #endif
 
         #pragma target 3.0
+        #pragma shader_feature_local _ _ANUBIS_SLIPSTREAM _HERON_ENAMEL
+        #if defined(_HERON_ENAMEL)
+            #include "Heron enamel.cginc"
+        #endif
+        #if defined(_ANUBIS_SLIPSTREAM)
+            #include "Anubis slipstream.cginc"
+            #include "Assets/Models/pyramid/Afterimage/Flight coverage.cginc"
+        #endif
         #pragma shader_feature_fragment _ _SPECULARHIGHLIGHTS_OFF
         #pragma shader_feature_fragment _ _MONOSH_SPECULAR _MONOSH_NOSPECULAR
         // due to a Unity bug - we cannot use dynamic_branch in a surface shader in the SDK, as it prevents objects from being baked
@@ -81,6 +96,15 @@
         {
             float2 texcoord0;
             fixed4 color : COLOR;
+            #if defined(_ANUBIS_SLIPSTREAM)
+                half4 slipPosition;
+                float4 screenPos;
+            #endif
+            #if defined(_HERON_ENAMEL)
+                float3 worldNormal;
+                float3 threadPoint;
+                INTERNAL_DATA
+            #endif
         };
 
         UNITY_DECLARE_TEX2D(_MainTex);
@@ -115,7 +139,13 @@
 	void vert(inout appdata_full v, out Input o)
 	{
 	    UNITY_INITIALIZE_OUTPUT(Input,o);
+            #if defined(_HERON_ENAMEL)
+                o.threadPoint=LastThreadSpace(mul(unity_ObjectToWorld,v.vertex).xyz);
+            #endif
             o.texcoord0 = TRANSFORM_TEX(v.texcoord.xy, _MainTex); // Always source from uv0
+            #if defined(_ANUBIS_SLIPSTREAM)
+                o.slipPosition = SlipPosition(v.vertex, v.normal);
+            #endif
 	}
 
         void surf(Input IN, inout SurfaceOutputStandardVRC o)
@@ -125,6 +155,12 @@
             #if !defined(DISABLE_VERTEX_COLORING) //SDK-SYNC-IGNORE-LINE
                 albedoMap *= IN.color;  //SDK-SYNC-IGNORE-LINE
             #endif //SDK-SYNC-IGNORE-LINE
+            #if defined(_ANUBIS_SLIPSTREAM)
+                half3 arrival=0;
+                if(_UdonFerryDissolve>0)
+                    FerryCoverage(IN.screenPos.xy/IN.screenPos.w*_ScreenParams.xy,_UdonFerryDissolve);
+                else arrival=FormAnubis(IN.texcoord0,IN.slipPosition,albedoMap.rgb);
+            #endif
             o.Albedo = albedoMap.rgb;
             o.Alpha = albedoMap.a;
             o.MinimumBrightness = 0;
@@ -156,6 +192,12 @@
             #else
                 o.Emission = 0;
             #endif //SDK-SYNC-IGNORE-LINE
+            #if defined(_ANUBIS_SLIPSTREAM)
+                o.Emission += arrival;
+            #endif
+            #if defined(_HERON_ENAMEL)
+                GildStandingAnubis(albedoMap.rgb, normalize(WorldNormalVector(IN,o.Normal)), IN.threadPoint, o.Albedo, o.Emission);
+            #endif
         }
         ENDCG
     }

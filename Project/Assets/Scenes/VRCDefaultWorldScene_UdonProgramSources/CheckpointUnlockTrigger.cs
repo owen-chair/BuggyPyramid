@@ -1,9 +1,8 @@
-﻿
+
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
 using VRC.Udon;
-using SaccFlightAndVehicles;
 using VRC.SDK3.StringLoading;
 using VRC.Udon.Common.Interfaces;
 
@@ -14,12 +13,17 @@ public class CheckpointUnlockTrigger : UdonSharpBehaviour
     public Transform m_PlayerRepsawnPoint;
 
     [Header("Vehicles")]
-    [Tooltip("Vehicles that can unlock this checkpoint. If empty, any SaccEntity can unlock it.")]
-    public SaccEntity[] m_Vehicles;
+    [Tooltip("Vehicles that can unlock this checkpoint. If empty, any PyramidBuggy can unlock it.")]
+    public PyramidBuggy[] m_Vehicles;
 
     [Header("Dependency")]
     [Tooltip("If set, this checkpoint can only unlock once the previous checkpoint's _unlocked is true.")]
     public CheckpointUnlockTrigger m_PreviousCheckpoint;
+
+    [Header("Personal route")]
+    public FINISHED runProgress;
+    [Tooltip("Forward crossing planes in travel order. Local X and Y scale set their full width and height.")]
+    public Transform entranceMarker, approachMarker;
 
     [Header("Unlock")]
     [Tooltip("Enabled when this checkpoint is unlocked.")]
@@ -33,6 +37,7 @@ public class CheckpointUnlockTrigger : UdonSharpBehaviour
     [SerializeField]
     private VRCUrl m_CheckpointUnlockUrl;
 
+    public SpawnCheckpointBoard spawnBoard;
     public bool _unlocked;
     private VRCPlayerApi _localPlayer;
 
@@ -54,26 +59,43 @@ public class CheckpointUnlockTrigger : UdonSharpBehaviour
         if (_localPlayer == null) { _localPlayer = Networking.LocalPlayer; }
         if (_localPlayer == null) { return; }
 
-        // Colliders belong to the vehicle; the parent/root has SaccEntity.
-        SaccEntity entity = other.GetComponentInParent<SaccEntity>();
+        // Colliders belong to the vehicle; the parent/root has PyramidBuggy.
+        PyramidBuggy entity = other.GetComponentInParent<PyramidBuggy>();
         if (entity == null) { return; }
 
         if (!_IsVehicleAllowed(entity)) { return; }
 
-        // Only unlock if the local player is currently in THIS vehicle (pilot or passenger).
-        // These flags are local-only per SAV.
-        if (!entity.InVehicle && !entity.Using && !entity.Passenger && !entity.Piloting)
-        {
-            return;
-        }
-
-        _unlocked = true;
+        // Markers can be crossed on foot. The exit belongs to this buggy's local occupant.
+        if (!entity.InVehicle || !runProgress || !runProgress.CanClaimCheckpoint(this)) return;
 
         if (m_VRCWorld != null && m_PlayerRepsawnPoint != null)
         {
             m_VRCWorld.position = m_PlayerRepsawnPoint.position;
             m_VRCWorld.rotation = m_PlayerRepsawnPoint.rotation;
         }
+
+        Unlock(true);
+
+        // Fire-and-forget metrics request AFTER this trigger finishes.
+        // Must be best-effort and must not affect unlock behavior.
+        if (!_metricRequestScheduled)
+        {
+            _metricRequestScheduled = true;
+            SendCustomEventDelayedFrames(nameof(_SendCheckpointUnlockMetric), 1);
+        }
+    }
+
+    public void _UnlockLocally()
+    {
+        // The existing staff shortcut opens travel without earning a timed room.
+        Unlock(false);
+    }
+
+    private void Unlock(bool rodeThroughExit)
+    {
+        if (_unlocked) { return; }
+        _unlocked = true;
+        if (runProgress) runProgress.CheckpointOpened(this, rodeThroughExit);
 
         if (m_CheckpointBtn != null)
         {
@@ -85,6 +107,8 @@ public class CheckpointUnlockTrigger : UdonSharpBehaviour
             m_NextVehicleRespawnBtn.SetActive(true);
         }
 
+        if (spawnBoard) spawnBoard.Refresh();
+
         // Disable this trigger after successful unlock.
         Collider triggerCol = (Collider)GetComponent(typeof(Collider));
         if (triggerCol != null)
@@ -92,14 +116,6 @@ public class CheckpointUnlockTrigger : UdonSharpBehaviour
             triggerCol.enabled = false;
         }
         enabled = false;
-
-        // Fire-and-forget metrics request AFTER this trigger finishes.
-        // Must be best-effort and must not affect unlock behavior.
-        if (!_metricRequestScheduled)
-        {
-            _metricRequestScheduled = true;
-            SendCustomEventDelayedFrames(nameof(_SendCheckpointUnlockMetric), 1);
-        }
     }
 
     public void _SendCheckpointUnlockMetric()
@@ -123,7 +139,7 @@ public class CheckpointUnlockTrigger : UdonSharpBehaviour
         return m_PreviousCheckpoint._unlocked;
     }
 
-    private bool _IsVehicleAllowed(SaccEntity entity)
+    private bool _IsVehicleAllowed(PyramidBuggy entity)
     {
         if (entity == null) { return false; }
         if (m_Vehicles == null || m_Vehicles.Length == 0) { return true; }

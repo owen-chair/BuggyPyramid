@@ -1,7 +1,6 @@
-﻿
+
 using UdonSharp;
 using UnityEngine;
-using SaccFlightAndVehicles;
 using VRC.SDKBase;
 using VRC.Udon;
 
@@ -13,6 +12,7 @@ public class timestarttrigger : UdonSharpBehaviour
 
     [Tooltip("True once a valid start time has been latched. This avoids relying on the sign of server time.")]
     public bool m_HasStarted;
+    [System.NonSerialized] public int startMilliseconds;
 
     [Header("Debug")]
     [Tooltip("If true, writes Debug.Log messages explaining why the trigger did/didn't latch.")]
@@ -59,23 +59,13 @@ public class timestarttrigger : UdonSharpBehaviour
             Debug.Log("[timestarttrigger] OnTriggerEnter hit: " + other.gameObject.name);
         }
 
-        SaccEntity entity = other.GetComponentInParent<SaccEntity>();
+        PyramidBuggy entity = other.GetComponentInParent<PyramidBuggy>();
         if (entity == null)
         {
-            if (m_DebugLogs) Debug.Log("[timestarttrigger] No SaccEntity found in parent chain.");
+            if (m_DebugLogs) Debug.Log("[timestarttrigger] No PyramidBuggy found in parent chain.");
             return;
         }
 
-        // Requirement: must be a SaccEntity ground vehicle.
-        SaccGroundVehicle sgv = entity.GetComponent<SaccGroundVehicle>();
-        if (sgv == null) sgv = entity.GetComponentInChildren<SaccGroundVehicle>();
-        if (sgv == null)
-        {
-            if (m_DebugLogs) Debug.Log("[timestarttrigger] Not a SaccGroundVehicle.");
-            return;
-        }
-
-        // Requirement: local player is driver or passenger.
         if (!(entity.Piloting || entity.Passenger))
         {
             if (m_DebugLogs) Debug.Log("[timestarttrigger] Vehicle found but local player is not Piloting/Passenger.");
@@ -83,9 +73,11 @@ public class timestarttrigger : UdonSharpBehaviour
         }
 
         // Use server time so all clients measure consistently.
+        startMilliseconds = Networking.GetServerTimeInMilliseconds();
         m_StartTime = (float)Networking.GetServerTimeInSeconds();
         m_HasStarted = true;
         _triggered = true;
+        if (entity.Piloting) entity.RefreshDriverClock();
 
         if (m_DebugLogs)
         {
